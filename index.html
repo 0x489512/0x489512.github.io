@@ -842,21 +842,12 @@ async function itunesTags(topArtists){
 // paced through the same queue as photo lookups; cached after first run.
 // falls back to itunes genres when musicbrainz has too little.
 const tagCache = (() => {
-  try { return JSON.parse(localStorage.getItem("artistTags.v1") || "{}"); }
+  try { return JSON.parse(localStorage.getItem("artistTags.v2") || "{}"); }
   catch (e) { return {}; }
 })();
 
-// verified by hand where the databases are empty or wrong:
-// dere per wikipedia indonesia + ami folk/country/balada,
-// dongker per wikipedia indonesia.
-const KNOWN_ARTIST_TAGS = {
-  "dere": ["folk", "pop", "indie pop"],
-  "dongker": ["punk rock", "art punk", "garage punk", "power pop"],
-};
-
 async function mbArtistTags(name){
   const key = normName(name);
-  if (KNOWN_ARTIST_TAGS[key]) return KNOWN_ARTIST_TAGS[key];
   if (key in tagCache) return tagCache[key];
   let tags = null, completed = false;
   try {
@@ -877,7 +868,7 @@ async function mbArtistTags(name){
   } catch (e) {}
   if (completed){
     tagCache[key] = tags;
-    try { localStorage.setItem("artistTags.v1", JSON.stringify(tagCache)); } catch (e) {}
+    try { localStorage.setItem("artistTags.v2", JSON.stringify(tagCache)); } catch (e) {}
   }
   return tags;
 }
