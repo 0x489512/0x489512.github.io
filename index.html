@@ -871,6 +871,14 @@ async function mbArtistTags(name){
   }
   return tags;
 }
+
+// one name per genre: sources disagree ("hip-hop/rap" vs "hip hop")
+function canonTag(t){
+  const n = String(t).toLowerCase().replace(/[-/]/g, " ").replace(/\s+/g, " ").trim();
+  const alias = { "hip hop rap": "hip hop", "rap": "hip hop" };
+  return alias[n] || n;
+}
+
 async function topTags(topArtists){
   const weights = new Map();
   await Promise.all(topArtists.slice(0, 10).map(async a => {
@@ -879,14 +887,15 @@ async function topTags(topArtists){
       const g = await artistGenre(a.name);
       tags = g ? [g] : [];
     }
-    tags.slice(0, 5).forEach(t =>
+    [...new Set(tags.slice(0, 5).map(canonTag))].forEach(t =>
       weights.set(t, (weights.get(t) || 0) + a.count));
   }));
   const result = [...weights.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([t]) => t);
   if (result.length < 3){
     for (const g of await itunesTags(topArtists)){
       if (result.length >= 5) break;
-      if (!result.includes(g)) result.push(g);
+      const cg = canonTag(g);
+      if (!result.includes(cg)) result.push(cg);
     }
   }
   return result;
