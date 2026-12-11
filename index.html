@@ -880,17 +880,26 @@ function canonTag(t){
 }
 
 async function topTags(topArtists){
-  const weights = new Map();
-  await Promise.all(topArtists.slice(0, 10).map(async a => {
+  // fair share: the top 4 artists take turns contributing one tag each,
+  // so one heavy artist cannot fill the whole list.
+  const perArtist = await Promise.all(topArtists.slice(0, 4).map(async a => {
     let tags = await mbArtistTags(a.name);
     if (!tags || !tags.length){
       const g = await artistGenre(a.name);
       tags = g ? [g] : [];
     }
-    [...new Set(tags.slice(0, 5).map(canonTag))].forEach(t =>
-      weights.set(t, (weights.get(t) || 0) + a.count));
+    return [...new Set(tags.map(canonTag))];
   }));
-  const result = [...weights.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([t]) => t);
+  const result = [];
+  for (let round = 0; result.length < 5; round++){
+    let added = false;
+    for (const tags of perArtist){
+      if (result.length >= 5) break;
+      const t = tags[round];
+      if (t && !result.includes(t)){ result.push(t); added = true; }
+    }
+    if (!added && perArtist.every(tags => round >= tags.length)) break;
+  }
   if (result.length < 3){
     for (const g of await itunesTags(topArtists)){
       if (result.length >= 5) break;
