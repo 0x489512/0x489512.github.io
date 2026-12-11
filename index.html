@@ -644,7 +644,7 @@ function initials(name){
   const clean = String(name || "").replace(/^[^A-Za-z0-9]+/, "");
   return clean.split(/[\s\-]+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase() || "?";
 }
-function wrapText(ctx, text, maxW){
+function wrapText(ctx, text, maxW, maxLines = 2){
   const words = String(text).split(/\s+/); const lines = []; let line = "";
   for (const w of words){
     const t = line ? line + " " + w : w;
@@ -652,7 +652,7 @@ function wrapText(ctx, text, maxW){
     else line = t;
   }
   if (line) lines.push(line);
-  return lines.slice(0, 2);
+  return lines.slice(0, maxLines);
 }
 function fitFont(ctx, text, maxW, startPx, weight){
   let px = startPx;
@@ -1057,7 +1057,7 @@ function drawRecapSquare(stats, name, showStrip, photos, tags, totalMin){
     ctx.font = "400 38px " + FONT;
     const kept = [];
     for (const t of tags){
-      if (wrapText(ctx, [...kept, t].join(", "), 448).length > 2) break;
+      if (wrapText(ctx, [...kept, t].join(", "), 448, Infinity).length > 2) break;
       kept.push(t);
     }
     if (kept.length) rows.push(["Top tags", kept.join(", "), ""]);
