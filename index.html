@@ -1,0 +1,1195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://api.deezer.com; style-src 'unsafe-inline'; img-src https: data: blob:; connect-src https://itunes.apple.com https://musicbrainz.org https://open.spotify.com; base-uri 'none'; form-action 'none'">
+<title>top artists / tracks / albums</title>
+<style>
+  :root{
+    --bg:#101012; --card:#17171a; --line:#26262b; --text:#ececf1; --muted:#9b9ba6;
+    --accent:#e8e8ee; --accent-text:#101012; --ok:#7dd87d; --err:#ff8a8a;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  main{max-width:880px;margin:0 auto;padding:28px 16px 48px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
+  .card h2{font-size:12px;letter-spacing:.12em;color:var(--muted);margin:0 0 16px;font-weight:600}
+  #drop{border:1.5px dashed #3a3a42;border-radius:12px;padding:26px 16px;text-align:center;cursor:pointer;color:var(--muted)}
+  #drop:hover,#drop.over{border-color:#5a5a66;color:var(--text)}
+  .status{font-size:14px;margin-top:16px;white-space:pre-line}
+  .status:empty,.files:empty{display:none}
+  .status.ok{color:var(--ok)} .status.err{color:var(--err)}
+  .files{font-size:13px;color:var(--muted);margin-top:8px;white-space:pre-line}
+  .help{font-size:13.5px;color:var(--muted);margin-top:16px}
+  .help p{margin:6px 0}
+  .help a{color:var(--text)}
+  button{font:inherit;cursor:pointer;border-radius:10px;border:1px solid var(--line);
+    background:#1f1f24;color:var(--text);padding:10px 14px}
+  button:hover{border-color:#44444e}
+  button.primary{background:var(--accent);color:var(--accent-text);border-color:var(--accent);font-weight:650;width:100%;padding:13px}
+  button.wide{width:100%;padding:13px;margin-top:16px}
+  button.on{background:var(--accent);color:var(--accent-text);border-color:var(--accent);font-weight:650}
+  .row{display:flex;gap:10px;flex-wrap:wrap}
+  .row>*{flex:1}
+  label{display:block;font-size:13px;color:var(--muted);margin:0 0 6px}
+  input[type=date],input[type=number],input[type=text]{width:100%;font:inherit;color:var(--text);background:#1f1f24;
+    border:1px solid var(--line);border-radius:10px;padding:10px 12px;color-scheme:dark}
+  .seg{display:flex;gap:10px}
+  .seg button{flex:1}
+  .field{margin-bottom:16px}
+  .check{display:flex;align-items:center;gap:10px;cursor:pointer;font-size:15px;color:var(--text);margin:0 0 8px}
+  .check:last-child{margin-bottom:0}
+  .check input{width:18px;height:18px;accent-color:#e8e8ee}
+  #canvasWrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:#000;display:none}
+  canvas{display:block;max-width:100%;height:auto}
+  .actions{display:none;gap:10px;margin-top:16px}
+  .actions button{flex:1}
+  .muted{color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<main>
+
+  <section class="card">
+    <div id="drop">drop csv / json here, or tap to pick</div>
+    <input type="file" id="fileInput" accept=".csv,.json,.txt" multiple hidden>
+    <div class="status" id="loadStatus"></div>
+    <div class="files" id="fileList"></div>
+    <button id="clearBtn" style="display:none;margin-top:16px;width:100%">clear all data</button>
+    <div class="help">
+      <p>multiple files get merged automatically, the same play is counted once.</p>
+      <p>last.fm — export at <a href="https://lastfm.ghan.nl/export" target="_blank" rel="noopener">lastfm.ghan.nl/export</a>. turn off "hide recent listening" in settings → privacy first.</p>
+      <p>spotify — request your data at <a href="https://www.spotify.com/account/privacy/" target="_blank" rel="noopener">spotify.com/account/privacy</a>, upload the StreamingHistory*.json files from the zip.</p>
+      <p>youtube music — <a href="https://takeout.google.com" target="_blank" rel="noopener">takeout.google.com</a> → youtube and youtube music, upload watch-history.json from the zip.</p>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>chart</h2>
+    <div class="row field">
+      <div><label for="dateFrom">from</label><input type="date" id="dateFrom"></div>
+      <div><label for="dateTo">to</label><input type="date" id="dateTo"></div>
+    </div>
+    <div class="field">
+      <label>type</label>
+      <div class="seg" id="typeSeg">
+        <button data-type="artist" class="on">artists</button>
+        <button data-type="track">tracks</button>
+        <button data-type="album">albums</button>
+      </div>
+    </div>
+    <div class="field">
+      <label>grid (columns × rows)</label>
+      <div class="row">
+        <input type="number" id="cols" min="1" max="10" value="5">
+        <input type="number" id="rows" min="1" max="10" value="2">
+      </div>
+      <div class="muted" id="tileCount" style="margin-top:8px">10 tiles</div>
+    </div>
+    <div class="field">
+      <label for="nameInput">name (optional, for recap)</label>
+      <input type="text" id="nameInput" placeholder="your name" maxlength="40">
+    </div>
+    <button class="primary" id="genBtn">generate</button>
+    <button class="wide" id="recapBtn">recap</button>
+    <div class="field" style="margin:16px 0 0">
+      <label class="check"><input type="checkbox" id="dateWatermark"> show date and watermark</label>
+    </div>
+    <div class="muted" style="margin-top:8px">the days in recap are an estimate, not precisely accurate, unless your file has real durations (spotify).</div>
+    <div class="status" id="genStatus"></div>
+  </section>
+
+  <section class="card" id="resultCard" style="display:none">
+    <h2>result</h2>
+    <div id="canvasWrap"><canvas id="cv"></canvas></div>
+    <div class="actions" id="actions">
+      <button id="dlBtn">download png</button>
+      <button id="copyBtn">copy list</button>
+    </div>
+    <div class="status" id="copyStatus"></div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const clamp = (v, lo, hi) => { v = parseInt(v, 10); return isNaN(v) ? lo : Math.max(lo, Math.min(hi, v)); };
+function setStatus(el, msg, cls){ el.textContent = msg; el.className = "status" + (cls ? " " + cls : ""); }
+
+let scrobbles = [];
+let chartType = "artist";
+let lastRank = [];
+let lastMode = "chart";
+
+/* ---------- parsing ---------- */
+
+function parseDateVal(v){
+  if (v == null || v === "") return null;
+  if (typeof v === "number" || /^\d{10,13}$/.test(String(v).trim())){
+    let n = Number(v); if (n < 1e12) n *= 1000; return n;
+  }
+  const s = String(v).trim();
+  if (/^\d{8}$/.test(s)) return new Date(+s.slice(0,4), +s.slice(4,6)-1, +s.slice(6,8)).getTime();
+  let t = Date.parse(s);
+  if (!isNaN(t)) return t;
+  t = Date.parse(s.replace(" ", "T"));
+  return isNaN(t) ? null : t;
+}
+
+function parseCSVLine(line){
+  const out = []; let cur = "", q = false;
+  for (let i = 0; i < line.length; i++){
+    const c = line[i];
+    if (q){
+      if (c === '"'){ if (line[i+1] === '"'){ cur += '"'; i++; } else q = false; }
+      else cur += c;
+    } else if (c === '"') q = true;
+    else if (c === ","){ out.push(cur); cur = ""; }
+    else cur += c;
+  }
+  out.push(cur);
+  return out.map(s => s.trim());
+}
+
+function parseCSV(text){
+  const lines = text.split(/\r?\n/).filter(l => l.trim() !== "");
+  if (!lines.length) return [];
+  const head = parseCSVLine(lines[0]).map(h => h.toLowerCase().replace(/["'\s]/g, ""));
+  const find = (...names) => { for (const n of names){ const i = head.indexOf(n); if (i >= 0) return i; } return -1; };
+  const idx = {
+    artist: find("artist", "artistname"),
+    album:  find("album", "albumname"),
+    track:  find("track", "trackname", "title", "name", "song"),
+    date:   find("date", "timestamp", "uts", "playedat", "datetime", "time"),
+  };
+  const rows = [];
+  // no header match at all: assume last.fm export order artist,album,track,date
+  const noHead = idx.artist < 0 && idx.track < 0 && idx.date < 0;
+  for (let i = noHead ? 0 : 1; i < lines.length; i++){
+    const c = parseCSVLine(lines[i]);
+    if (noHead){
+      rows.push({ artist: c[0] || "", album: c[1] || "", track: c[2] || "", ts: parseDateVal(c[3]) });
+    } else {
+      rows.push({
+        artist: idx.artist >= 0 ? (c[idx.artist] || "") : "",
+        album:  idx.album  >= 0 ? (c[idx.album]  || "") : "",
+        track:  idx.track  >= 0 ? (c[idx.track]  || "") : "",
+        ts:     idx.date   >= 0 ? parseDateVal(c[idx.date]) : null,
+      });
+    }
+  }
+  return rows;
+}
+
+function strVal(v){
+  if (v == null || v === "") return "";
+  if (Array.isArray(v)) return v.map(x => strVal(x)).filter(Boolean).join(", ");
+  if (typeof v === "object") return String(v["#text"] || v.name || "");
+  return String(v);
+}
+
+function normObj(o){
+  if (!o || typeof o !== "object") return null;
+  const g = (...keys) => { for (const k of keys){ if (o[k] != null && o[k] !== "") return o[k]; } return ""; };
+  const artist = strVal(g("artist", "artistName", "artists"));
+  const album  = strVal(g("album", "albumName"));
+  const track  = strVal(g("track", "title", "name", "song", "songName", "trackName"));
+  const d = g("date", "timestamp", "uts", "playedAt", "datetime", "played", "time", "endTime");
+  let ts = parseDateVal(typeof d === "object" ? (d.uts || d["#text"] || "") : d);
+  if (ts == null && o["@attr"] && o["@attr"].nowplaying === "true") ts = Date.now();
+  if (!artist && !track) return null;
+  return { artist, album, track, ts };
+}
+
+function detectRow(o){
+  if (!o || typeof o !== "object") return null;
+  // spotify StreamingHistory
+  if (o.artistName != null && o.trackName != null){
+    return { artist: String(o.artistName), album: "", track: String(o.trackName),
+             ts: parseDateVal(o.endTime), ms: Number(o.msPlayed) || 0 };
+  }
+  // spotify extended streaming history (endsong_*.json)
+  if (o.master_metadata_track_name != null){
+    return { artist: String(o.master_metadata_album_artist_name || ""),
+             album: String(o.master_metadata_album_album_name || ""),
+             track: String(o.master_metadata_track_name),
+             ts: parseDateVal(o.ts), ms: Number(o.ms_played) || 0 };
+  }
+  // youtube takeout watch-history
+  if (o.header != null || o.products != null){
+    const isMusic = o.header === "YouTube Music" || (Array.isArray(o.products) && o.products.includes("YouTube Music"));
+    if (!isMusic) return null;
+    const title = String(o.title || "").replace(/^Watched\s+/i, "");
+    const artist = ((o.subtitles && o.subtitles[0] && o.subtitles[0].name) || "").replace(/\s+-\s+Topic$/i, "");
+    if (!title) return null;
+    return { artist: String(artist), album: "", track: title, ts: parseDateVal(o.time) };
+  }
+  return normObj(o);
+}
+
+function flattenPages(arr){
+  // last.fm json exports can be an array of pages: [{track:[...200 tracks...]}, ...]
+  const out = [];
+  for (const el of arr){
+    if (el && typeof el === "object" && !Array.isArray(el)){
+      const inner = (el.recenttracks && el.recenttracks.track) || (Array.isArray(el.track) ? el.track : null);
+      if (Array.isArray(inner)){ out.push(...inner); continue; }
+    }
+    out.push(el);
+  }
+  return out;
+}
+
+function parseJSONText(text){
+  text = text.trim();
+  if (!text) return [];
+  try {
+    const j = JSON.parse(text);
+    const arr = Array.isArray(j) ? j
+      : (j.recenttracks && j.recenttracks.track)
+      || (Array.isArray(j.recenttracks) ? j.recenttracks : null)
+      || j.scrobbles || j.data || j.streamingHistory || j.history
+      || j.plays || j.pages || j.tracks || j.items || j.results || [];
+    if (Array.isArray(arr)) return flattenPages(arr).map(detectRow).filter(Boolean);
+  } catch (e) {}
+  const parsed = [];
+  for (const line of text.split(/\r?\n/)){
+    if (!line.trim()) continue;
+    try { parsed.push(JSON.parse(line)); } catch (e) {}
+  }
+  return flattenPages(parsed).map(detectRow).filter(Boolean);
+}
+
+/* ---------- merging ---------- */
+
+const dedupIndex = new Map();
+const loadedFiles = [];
+
+function normKey(s){
+  return String(s || "").toLowerCase().replace(/^[^a-z0-9]+/, "").replace(/[^a-z0-9]+$/, "").replace(/\s+/g, " ").trim();
+}
+function normArtistKey(s){
+  return normKey(s).replace(/\s+(feat\.|featuring|ft\.)\s+.*$/, "");
+}
+function normAlbumKey(s){
+  return normKey(s).replace(/\s*\((deluxe|remaster\w*|expanded|anniversary[^)]*)\)?\s*$/, "")
+    .replace(/\s+-\s*(single|ep)\s*$/, "").trim();
+}
+
+
+/* ---------- artist name fixes ---------- */
+// pangalo's hurje! only circulates via a soundcloud upload filed under
+// the uploader's name, so those scrobbles arrive with the wrong artist
+// and track titles like "1.Pangalo! - Anthem".
+function applyRenamesTo(rows){
+  for (const r of rows){
+    if (normKey(r.artist) !== "adhila wisnu") continue;
+    r.artist = "Pangalo!";
+    r.track = String(r.track || "").replace(/^\d+\.\s*/, "")
+      .replace(/^pangalo!?\s*-\s*/i, "");
+  }
+}
+
+function mergeRows(rows){
+  const valid = rows.filter(r => r.ts != null);
+  applyRenamesTo(valid);
+  const noDate = rows.length - valid.length;
+  const newTs = new Map();
+  let added = 0, dup = 0;
+  for (const r of valid){
+    const key = normArtistKey(r.artist) + "||" + normKey(r.track);
+    let isDup = false;
+    if (r.track){
+      const prev = dedupIndex.get(key);
+      if (prev) for (const t of prev){ if (Math.abs(t - r.ts) <= 600000){ isDup = true; break; } }
+    }
+    if (isDup){ dup++; continue; }
+    scrobbles.push(r); added++;
+    if (r.track){
+      if (!newTs.has(key)) newTs.set(key, []);
+      newTs.get(key).push(r.ts);
+    }
+  }
+  for (const [k, ts] of newTs){
+    if (!dedupIndex.has(k)) dedupIndex.set(k, []);
+    dedupIndex.get(k).push(...ts);
+  }
+  return { added, dup, noDate };
+}
+
+function loadText(text, source){
+  const t = text.trim();
+  let rows;
+  if (t.startsWith("[") || t.startsWith("{")) rows = parseJSONText(t);
+  else if (t.includes("\n") && t.split("\n").some(l => { try { JSON.parse(l); return true; } catch(e){ return false; } })) rows = parseJSONText(t);
+  else rows = parseCSV(t);
+  const res = mergeRows(rows);
+  loadedFiles.push({ name: source, added: res.added });
+  const notes = [];
+  if (res.dup) notes.push(res.dup.toLocaleString("en-US") + " duplicates skipped");
+  if (res.noDate) notes.push(res.noDate.toLocaleString("en-US") + " rows without a date skipped");
+  setStatus($("loadStatus"),
+    source + ": " + res.added.toLocaleString("en-US") + " scrobbles added" +
+    (notes.length ? ", " + notes.join(", ") : "") +
+    ".\ntotal: " + scrobbles.length.toLocaleString("en-US") + " scrobbles from " + loadedFiles.length + (loadedFiles.length === 1 ? " file." : " files."),
+    res.added ? "ok" : "err");
+  $("fileList").textContent = loadedFiles.map(f => f.name + " — " + f.added.toLocaleString("en-US") + " scrobbles").join("\n");
+  $("clearBtn").style.display = loadedFiles.length ? "" : "none";
+}
+
+async function loadFiles(files){
+  for (const f of files){
+    try { loadText(await f.text(), f.name); }
+    catch (e) { setStatus($("loadStatus"), "couldn't read " + f.name + ".", "err"); }
+  }
+}
+
+/* ---------- ranking ---------- */
+
+function pickDisplay(counts){
+  let best = "", bestN = -1;
+  for (const [name, n] of counts) if (n > bestN){ best = name; bestN = n; }
+  return best;
+}
+
+function computeRank(){
+  const from = $("dateFrom").value, to = $("dateTo").value;
+  if (!from || !to){ setStatus($("genStatus"), "pick a date range first.", "err"); return null; }
+  const fromTs = new Date(from + "T00:00:00").getTime();
+  const toTs = new Date(to + "T23:59:59").getTime();
+  if (toTs < fromTs){ setStatus($("genStatus"), "the end date has to be after the start date.", "err"); return null; }
+  const inRange = scrobbles.filter(s => s.ts >= fromTs && s.ts <= toTs);
+  if (!inRange.length){ setStatus($("genStatus"), "no scrobbles in that date range.", "err"); return null; }
+  const map = new Map();
+  for (const s of inRange){
+    let key, name, sub;
+    if (chartType === "artist"){ key = normArtistKey(s.artist); name = s.artist || ""; sub = ""; }
+    else if (chartType === "track"){ key = normArtistKey(s.artist) + "||" + normKey(s.track); name = s.track || ""; sub = s.artist || ""; }
+    else { key = normArtistKey(s.artist) + "||" + normAlbumKey(s.album); name = s.album || ""; sub = s.artist || ""; }
+    if (!normKey(name)) continue;
+    let e = map.get(key);
+    if (!e){ e = { name, sub, count: 0, names: new Map(), subs: new Map(), albums: new Map() }; map.set(key, e); }
+    e.count++;
+    if (name) e.names.set(name, (e.names.get(name) || 0) + 1);
+    if (sub) e.subs.set(sub, (e.subs.get(sub) || 0) + 1);
+    if (chartType === "track" && s.album) e.albums.set(s.album, (e.albums.get(s.album) || 0) + 1);
+  }
+  const rank = [...map.values()]
+    .map(e => ({ name: pickDisplay(e.names) || e.name, sub: pickDisplay(e.subs) || e.sub,
+                 album: chartType === "track" ? pickTrackAlbum(e.albums) : "", count: e.count }))
+    .sort((a, b) => b.count - a.count);
+  return { rank, total: inRange.length };
+}
+
+
+// a track's cover comes from its album; when the same track was played
+// from both a single and the album, prefer the album version's cover
+function pickTrackAlbum(albums){
+  let best = "", bestN = 0, albumBest = "", albumBestN = 0;
+  for (const [name, n] of albums){
+    if (n > bestN){ best = name; bestN = n; }
+    if (!/\s-\s(single|ep)$/i.test(name) && n > albumBestN){ albumBest = name; albumBestN = n; }
+  }
+  return albumBest || best;
+}
+
+/* ---------- cover art ---------- */
+
+const artCache = new Map();
+// this album's real cover doesn't show up in itunes/deezer search;
+// url verified via direct apple music collection lookup (id 1746551711).
+const KNOWN_COVERS = {
+  "dongker|ceriwis necis": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/b0/f1/1a/b0f11a67-7f32-0337-71b1-fffc84cead75/196922981128_Cover.jpg/600x600bb.jpg",
+  // hurje! is only on bandcamp/soundcloud; catalog search returns the
+  // follow-up album horja instead. bandcamp images have no CORS header,
+  // hence the weserv proxy.
+  "pangalo|hurje": "https://images.weserv.nl/?url=f4.bcbits.com/img/a1878580907_10.jpg",
+  "pangalo|hurje maka merapallah zarathustra": "https://images.weserv.nl/?url=f4.bcbits.com/img/a1878580907_10.jpg",
+};
+const normName = normKey;
+
+async function fetchJSON(url){
+  const r = await fetch(url);
+  if (!r.ok) throw new Error("http " + r.status);
+  return r.json();
+}
+
+let jsonpSeq = 0;
+function jsonp(url){
+  return new Promise(resolve => {
+    const cb = "__dz" + (++jsonpSeq) + "_" + Date.now();
+    const script = document.createElement("script");
+    const timer = setTimeout(() => { cleanup(); resolve(null); }, 10000);
+    function cleanup(){
+      clearTimeout(timer);
+      try { delete window[cb]; } catch (e) {}
+      if (script.parentNode) script.parentNode.removeChild(script);
+    }
+    window[cb] = data => { cleanup(); resolve(data); };
+    script.onerror = () => { cleanup(); resolve(null); };
+    script.src = url + (url.includes("?") ? "&" : "?") + "output=jsonp&callback=" + cb;
+    document.head.appendChild(script);
+  });
+}
+
+async function deezerSearch(kind, q){
+  const j = await jsonp("https://api.deezer.com/search/" + kind + "?q=" + encodeURIComponent(q));
+  return (j && j.data) || [];
+}
+
+async function deezerArt(item, kind){
+  try {
+    const q = kind === "artist" ? item.name : (item.name + " " + item.sub);
+    const list = await deezerSearch(kind, q);
+    const want = normName(item.name), sub = normName(item.sub);
+    const img = d => kind === "artist" ? d.picture_big
+      : kind === "album" ? d.cover_xl
+      : (d.album && d.album.cover_xl);
+    const titleOf = d => normName(kind === "artist" ? d.name : d.title);
+    const artistOf = d => normName(d.artist && d.artist.name);
+    // deezer serves a grey silhouette placeholder (empty image hash) for
+    // artists without a picture; never use it
+    const pool = list.slice(0, 10).filter(d => titleOf(d) === want && img(d) &&
+      !/\/images\/(artist|cover)\/\//.test(img(d)));
+    const byArtist = pool.filter(d => !sub || kind === "artist" || artistOf(d) === sub);
+    if (kind === "artist"){
+      if (byArtist.length) return img(byArtist[0]);
+      if (pool.length) return img(pool[0]);
+      return null;
+    }
+    // explicit version's cover wins over the clean one
+    const ranked = [...byArtist].sort((a, b) =>
+      (kind === "track" && a.album && normName(a.album.title) !== want ? 0 : 1) -
+      (kind === "track" && b.album && normName(b.album.title) !== want ? 0 : 1) ||
+      (b.explicit_lyrics ? 1 : 0) - (a.explicit_lyrics ? 1 : 0));
+    const hit = ranked[0] || pool[0];
+    if (hit) return { url: img(hit), exp: hit.explicit_lyrics ? 1 : 0 };
+  } catch (e) {}
+  return null;
+}
+
+async function itunesArt(item, kind){
+  try {
+    const q = item.name + (item.sub ? " " + item.sub : "");
+    const entity = kind === "album" ? "album" : "song";
+    const want = normName(item.name), sub = normName(item.sub);
+    const lists = await Promise.all(["US", "ID"].map(async cc => {
+      try {
+        const j = await fetchJSON("https://itunes.apple.com/search?term=" + encodeURIComponent(q) +
+          "&media=music&entity=" + entity + "&limit=5&country=" + cc);
+        return j.results || [];
+      } catch (e) { return []; }
+    }));
+    const pool = lists.flat().filter(r => r.artworkUrl100 &&
+      normName(kind === "album" ? r.collectionName : r.trackName) === want);
+    const byArtist = pool.filter(r => !sub || normName(r.artistName) === sub);
+    const ranked = [...byArtist].sort((a, b) =>
+      (kind === "track" && !/\s-\s(single|ep)$/i.test(a.collectionName || "") ? 0 : 1) -
+      (kind === "track" && !/\s-\s(single|ep)$/i.test(b.collectionName || "") ? 0 : 1) ||
+      (b.collectionExplicitness === "explicit" ? 1 : 0) -
+      (a.collectionExplicitness === "explicit" ? 1 : 0));
+    const hit = ranked[0] || pool[0];
+    if (hit) return { url: hit.artworkUrl100.replace("100x100bb", "600x600bb"),
+      exp: hit.collectionExplicitness === "explicit" ? 1
+         : hit.collectionExplicitness === "cleaned" ? -1 : 0 };
+  } catch (e) {}
+  return null;
+}
+
+// spotify artist photos, verified via oembed. deezer's artist picture is
+// sometimes the album cover (the jansen) or a black placeholder (kanye west).
+const KNOWN_ARTIST_PHOTOS = {
+  "dere": "https://image-cdn-fa.spotifycdn.com/image/ab6761610000e5ebcf4fd7bd0c0b70a5ce07a245",
+  "kanye west": "https://image-cdn-fa.spotifycdn.com/image/ab6761610000e5eb6e835a500e791bf9c27a422a",
+  "kendrick lamar": "https://image-cdn-fa.spotifycdn.com/image/ab6761610000e5eb39ba6dcd4355c03de0b50918",
+  "dongker": "https://image-cdn-ak.spotifycdn.com/image/ab6761610000e5ebc06c47690751b5d442ef35bf",
+  "feast": "https://image-cdn-fa.spotifycdn.com/image/ab6761610000e5eb16f030ca05d4d917cdc2eb5e",
+  "the strokes": "https://image-cdn-ak.spotifycdn.com/image/ab6761610000e5eb98856eea770468af6dd999d9",
+  "the jansen": "https://image-cdn-fa.spotifycdn.com/image/ab6761610000e5eb9f267189ab5aabae8ed54a89",
+  "lana del rey": "https://image-cdn-ak.spotifycdn.com/image/ab6761610000e5ebb99cacf8acd5378206767261",
+  "bernadya": "https://image-cdn-fa.spotifycdn.com/image/ab6761610000e5eb841dc93df4dcfd887cc04f5e",
+  "tulus": "https://image-cdn-fa.spotifycdn.com/image/ab6761610000e5ebe2569eea1e32fe495d52c9a3",
+  // bandcamp profile photo (no spotify/deezer artist picture worth using)
+  "pangalo": "https://images.weserv.nl/?url=f4.bcbits.com/img/0014957153_10.jpg",
+};
+
+// spotify has no keyless search, so: musicbrainz artist -> spotify link ->
+// oembed thumbnail. musicbrainz allows ~1 request/second, hence the queue.
+// results are cached in localstorage, so repeat generates are instant.
+const photoCache = (() => {
+  try { return JSON.parse(localStorage.getItem("artistPhotos.v1") || "{}"); }
+  catch (e) { return {}; }
+})();
+function savePhotoCache(){
+  try { localStorage.setItem("artistPhotos.v1", JSON.stringify(photoCache)); } catch (e) {}
+}
+let mbChain = Promise.resolve(), mbLast = 0;
+function mbFetch(url){
+  const run = async () => {
+    const wait = Math.max(0, mbLast + 1100 - Date.now());
+    if (wait) await new Promise(r => setTimeout(r, wait));
+    mbLast = Date.now();
+    return fetchJSON(url);
+  };
+  const p = mbChain.then(run, run);
+  mbChain = p.catch(() => {});
+  return p;
+}
+async function spotifyArtistPhoto(name){
+  const key = normName(name);
+  if (key in photoCache) return photoCache[key];
+  let url = null, completed = false;
+  try {
+    const q = encodeURIComponent('artist:"' + name + '"');
+    const search = await mbFetch("https://musicbrainz.org/ws/2/artist/?query=" + q + "&fmt=json&limit=5");
+    completed = true;
+    const hit = (search.artists || []).find(a => normName(a.name) === key);
+    if (hit){
+      const full = await mbFetch("https://musicbrainz.org/ws/2/artist/" + hit.id + "?inc=url-rels&fmt=json");
+      const rel = (full.relations || []).find(r =>
+        r.url && /open\.spotify\.com\/artist\/[A-Za-z0-9]+/.test(r.url.resource || ""));
+      if (rel){
+        const id = rel.url.resource.match(/artist\/([A-Za-z0-9]+)/)[1];
+        const oe = await fetchJSON("https://open.spotify.com/oembed?url=https://open.spotify.com/artist/" + id);
+        if (oe && oe.thumbnail_url)
+          url = oe.thumbnail_url.replace("ab67616100005174", "ab6761610000e5eb");
+      }
+    }
+  } catch (e) { completed = false; }
+  // a failed lookup (rate limit, network) must not be cached as "no photo"
+  if (completed){ photoCache[key] = url; savePhotoCache(); }
+  return url;
+}
+
+async function artistPhotoCandidates(name){
+  const out = [];
+  const known = KNOWN_ARTIST_PHOTOS[normName(name)];
+  if (known) out.push(known);
+  else {
+    const sp = await spotifyArtistPhoto(name);
+    if (sp) out.push(sp);
+  }
+  const dz = await deezerArt({ name, sub: "" }, "artist");
+  if (dz) out.push(dz);
+  return out;
+}
+
+async function fetchArtCandidates(item){
+  if (chartType === "artist") return artistPhotoCandidates(item.name);
+  const found = [];
+  const add = (r, exp) => { if (r) found.push(typeof r === "string" ? { url: r, exp } : r); };
+  if (chartType === "album"){
+    add(KNOWN_COVERS[normName(item.sub) + "|" + normName(item.name)], 2);
+    add(await itunesArt(item, "album"));
+    add(await deezerArt(item, "album"));
+  } else if (item.album && !/\s-\s(single|ep)$/i.test(item.album) &&
+             normName(item.album) !== normName(item.name)){
+    // tracks use their album cover, not the single cover
+    const alb = { name: item.album, sub: item.sub };
+    add(KNOWN_COVERS[normName(item.sub) + "|" + normName(item.album)], 2);
+    add(await itunesArt(alb, "album"));
+    add(await deezerArt(alb, "album"));
+  } else {
+    add(await itunesArt(item, "track"));
+    add(await deezerArt(item, "track"));
+  }
+  const out = found.sort((a, b) => b.exp - a.exp).map(f => f.url);
+  if (item.sub) out.push(...await artistPhotoCandidates(item.sub));
+  return out;
+}
+
+function fetchArt(item){
+  const q = chartType + ":" + item.name + "|" + (item.sub || "") + "|" + (item.album || "");
+  if (!artCache.has(q)) artCache.set(q, fetchArtCandidates(item));
+  return artCache.get(q);
+}
+
+function loadImage(src){
+  return new Promise(res => {
+    const im = new Image(); im.crossOrigin = "anonymous";
+    im.onload = () => res(im); im.onerror = () => res(null);
+    im.src = src;
+  });
+}
+
+
+function dateLine(total){
+  const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  const fmtDate = iso => { const p = iso.split("-"); return (+p[2]) + " " + months[+p[1] - 1] + " " + p[0]; };
+  const d = new Date();
+  let h = d.getHours();
+  const ampm = h >= 12 ? "PM" : "AM";
+  h = h % 12 || 12;
+  const offMin = -d.getTimezoneOffset(), abs = Math.abs(offMin);
+  const tz = "UTC" + (offMin >= 0 ? "+" : "-") + Math.floor(abs / 60) +
+    (abs % 60 ? ":" + String(abs % 60).padStart(2, "0") : "");
+  return fmtDate($("dateFrom").value) + " to " + fmtDate($("dateTo").value) +
+    " \u00b7 " + total.toLocaleString("en-US") + " scrobbles" +
+    " \u00b7 " + h + ":" + String(d.getMinutes()).padStart(2, "0") + " " + ampm + " " + tz;
+}
+
+/* ---------- grid image ---------- */
+
+const CELL = 300;
+
+function hashColor(str){
+  let h = 0; for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
+  const hues = [350, 20, 45, 150, 200, 260, 300];
+  return `hsl(${hues[h % hues.length]} 60% 32%)`;
+}
+function initials(name){
+  const clean = String(name || "").replace(/^[^A-Za-z0-9]+/, "");
+  return clean.split(/[\s\-]+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase() || "?";
+}
+function wrapText(ctx, text, maxW){
+  const words = String(text).split(/\s+/); const lines = []; let line = "";
+  for (const w of words){
+    const t = line ? line + " " + w : w;
+    if (ctx.measureText(t).width > maxW && line){ lines.push(line); line = w; }
+    else line = t;
+  }
+  if (line) lines.push(line);
+  return lines.slice(0, 2);
+}
+function fitFont(ctx, text, maxW, startPx, weight){
+  let px = startPx;
+  while (px > 12){
+    ctx.font = weight + " " + px + "px -apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+    if (ctx.measureText(text).width <= maxW) break;
+    px -= 2;
+  }
+  return px;
+}
+
+function isBlackImage(im){
+  // some sources serve a pure black placeholder (deezer's kanye west photo).
+  try {
+    const c = document.createElement("canvas");
+    c.width = 16; c.height = 16;
+    const x = c.getContext("2d", { willReadFrequently: true });
+    x.drawImage(im, 0, 0, 16, 16);
+    const d = x.getImageData(0, 0, 16, 16).data;
+    let sum = 0;
+    for (let i = 0; i < d.length; i += 4) sum += d[i] + d[i+1] + d[i+2];
+    return sum / (16 * 16 * 3) < 8;
+  } catch (e) { return false; }
+}
+
+async function drawGrid(items, cols, rows, showWatermark, header){
+  const cv = $("cv");
+  const headerFont = Math.max(16, Math.min(28, Math.round(cols * CELL / 44)));
+  const STRIP_H = header ? Math.round(headerFont * 2.2) : 0;
+  cv.width = cols * CELL; cv.height = rows * CELL + STRIP_H;
+  const ctx = cv.getContext("2d");
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, cv.width, cv.height);
+
+  const arts = await Promise.all(items.map(async item => {
+    for (const url of await fetchArt(item)){
+      const im = await loadImage(url);
+      if (im && !isBlackImage(im)) return im;
+    }
+    return null;
+  }));
+
+  items.forEach((item, i) => {
+    const x = (i % cols) * CELL, y = Math.floor(i / cols) * CELL;
+    const im = arts[i];
+    if (im){
+      const s = Math.max(CELL / im.width, CELL / im.height);
+      const w = im.width * s, h = im.height * s;
+      // clip to the tile: non-square photos overflow and would paint over neighbours
+      ctx.save();
+      ctx.beginPath(); ctx.rect(x, y, CELL, CELL); ctx.clip();
+      ctx.drawImage(im, x + (CELL - w) / 2, y + (CELL - h) / 2, w, h);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = hashColor(item.name);
+      ctx.fillRect(x, y, CELL, CELL);
+      ctx.fillStyle = "rgba(255,255,255,.85)";
+      ctx.font = "700 96px -apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(initials(item.name), x + CELL / 2, y + CELL / 2 - 20);
+      ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+    }
+    // bottom gradient + text
+    const grad = ctx.createLinearGradient(0, y + CELL - 120, 0, y + CELL);
+    grad.addColorStop(0, "rgba(0,0,0,0)");
+    grad.addColorStop(1, "rgba(0,0,0,.82)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, y + CELL - 120, CELL, 120);
+
+    const pad = 12, maxW = CELL - pad * 2;
+    let ty = y + CELL - 14;
+    ctx.fillStyle = "rgba(255,255,255,.75)";
+    ctx.font = "500 17px -apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+    const meta = "#" + (i + 1) + " · " + item.count.toLocaleString("en-US") + " plays";
+    ctx.fillText(meta, x + pad, ty);
+    ty -= 24;
+    if (item.sub){
+      fitFont(ctx, item.sub, maxW, 18, "500");
+      ctx.fillStyle = "rgba(255,255,255,.85)";
+      ctx.fillText(item.sub, x + pad, ty);
+      ty -= 26;
+    }
+    ctx.fillStyle = "#fff";
+    fitFont(ctx, item.name, maxW, 24, "700");
+    const lines = wrapText(ctx, item.name, maxW);
+    for (let li = lines.length - 1; li >= 0; li--){
+      ctx.fillText(lines[li], x + pad, ty);
+      ty -= 28;
+    }
+  });
+
+  if (header){
+    const stripY = rows * CELL;
+    ctx.textBaseline = "alphabetic";
+    ctx.fillStyle = "rgba(255,255,255,.75)";
+    ctx.textAlign = "left";
+    const px = fitFont(ctx, header.sub, cv.width - 24, headerFont, "400");
+    let sub = header.sub;
+    while (sub.length > 4 && ctx.measureText(sub).width > cv.width - 24)
+      sub = sub.slice(0, -2).trimEnd() + "\u2026";
+    // optical center: baseline sits half a cap-height below the strip middle
+    const baseY = stripY + Math.round((STRIP_H + px * 0.7) / 2);
+    ctx.fillText(sub, 12, baseY);
+    if (showWatermark){
+      ctx.textAlign = "right";
+      ctx.fillStyle = "rgba(255,255,255,.9)";
+      ctx.fillText(location.hostname || "0x489512.github.io", cv.width - 12, baseY);
+      ctx.textAlign = "left";
+    }
+  }
+}
+
+
+/* ---------- recap poster ---------- */
+
+function recapStats(){
+  const from = $("dateFrom").value, to = $("dateTo").value;
+  if (!from || !to){ setStatus($("genStatus"), "pick a date range first.", "err"); return null; }
+  const fromTs = new Date(from + "T00:00:00").getTime();
+  const toTs = new Date(to + "T23:59:59").getTime();
+  if (toTs < fromTs){ setStatus($("genStatus"), "the end date has to be after the start date.", "err"); return null; }
+  const inRange = scrobbles.filter(s => s.ts >= fromTs && s.ts <= toTs);
+  if (!inRange.length){ setStatus($("genStatus"), "no scrobbles in that date range.", "err"); return null; }
+  const artists = new Map(), albums = new Map(), tracks = new Map();
+  const bump = (map, key, name, sub) => {
+    if (!normKey(name)) return;
+    let e = map.get(key);
+    if (!e){ e = { name, sub, count: 0, names: new Map(), subs: new Map() }; map.set(key, e); }
+    e.count++;
+    e.names.set(name, (e.names.get(name) || 0) + 1);
+    if (sub) e.subs.set(sub, (e.subs.get(sub) || 0) + 1);
+  };
+  for (const s of inRange){
+    bump(artists, normArtistKey(s.artist), s.artist || "", "");
+    bump(albums, normArtistKey(s.artist) + "||" + normAlbumKey(s.album), s.album || "", s.artist || "");
+    bump(tracks, normArtistKey(s.artist) + "||" + normKey(s.track), s.track || "", s.artist || "");
+  }
+  const rank = map => [...map.values()]
+    .map(e => ({ name: pickDisplay(e.names) || e.name, sub: pickDisplay(e.subs) || e.sub, count: e.count }))
+    .sort((a, b) => b.count - a.count);
+  let realMs = 0, realCount = 0;
+  for (const s of inRange){ if (s.ms > 0){ realMs += s.ms; realCount++; } }
+  const topTracks = rank(tracks);
+  return {
+    total: inRange.length, from, to, realMs, realCount,
+    artistCount: artists.size, albumCount: albums.size, trackCount: tracks.size,
+    topArtists: rank(artists), topAlbum: rank(albums)[0] || null,
+    topTrack: topTracks[0] || null, topTracks: topTracks.slice(0, 80),
+  };
+}
+
+
+// top tags from itunes primary genre per artist, weighted by plays.
+// (last.fm tags need their pro api; this is real data, just coarser.)
+const genreCache = (() => {
+  try { return JSON.parse(localStorage.getItem("artistGenres.v1") || "{}"); }
+  catch (e) { return {}; }
+})();
+async function artistGenre(name){
+  const key = normName(name);
+  if (key in genreCache) return genreCache[key];
+  let genre = null, completed = false;
+  try {
+    const j = await fetchJSON("https://itunes.apple.com/search?term=" + encodeURIComponent(name) +
+      "&media=music&entity=musicArtist&limit=5&country=ID");
+    completed = true;
+    const hit = (j.results || []).find(r => normName(r.artistName) === key);
+    if (hit && hit.primaryGenreName) genre = hit.primaryGenreName.toLowerCase();
+  } catch (e) {}
+  if (completed){
+    genreCache[key] = genre;
+    try { localStorage.setItem("artistGenres.v1", JSON.stringify(genreCache)); } catch (e) {}
+  }
+  return genre;
+}
+async function itunesTags(topArtists){
+  const weights = new Map();
+  await Promise.all(topArtists.map(async a => {
+    const g = await artistGenre(a.name);
+    if (g) weights.set(g, (weights.get(g) || 0) + a.count);
+  }));
+  return [...weights.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([g]) => g);
+}
+
+
+
+// richer tags from musicbrainz genres + folksonomy tags, weighted by plays.
+// paced through the same queue as photo lookups; cached after first run.
+// falls back to itunes genres when musicbrainz has too little.
+const tagCache = (() => {
+  try { return JSON.parse(localStorage.getItem("artistTags.v1") || "{}"); }
+  catch (e) { return {}; }
+})();
+async function mbArtistTags(name){
+  const key = normName(name);
+  if (key in tagCache) return tagCache[key];
+  let tags = null, completed = false;
+  try {
+    const q = encodeURIComponent('artist:"' + name + '"');
+    const search = await mbFetch("https://musicbrainz.org/ws/2/artist/?query=" + q + "&fmt=json&limit=5");
+    const hit = (search.artists || []).find(a => normName(a.name) === key);
+    if (hit){
+      const full = await mbFetch("https://musicbrainz.org/ws/2/artist/" + hit.id + "?inc=genres+tags&fmt=json");
+      const all = [...(full.genres || []), ...(full.tags || [])]
+        .map(t => ({ name: String(t.name || "").toLowerCase(), count: t.count || 0 }))
+        .filter(t => t.name)
+        .sort((a, b) => b.count - a.count);
+      tags = [...new Set(all.map(t => t.name))].slice(0, 6);
+    } else {
+      tags = [];
+    }
+    completed = true;
+  } catch (e) {}
+  if (completed){
+    tagCache[key] = tags;
+    try { localStorage.setItem("artistTags.v1", JSON.stringify(tagCache)); } catch (e) {}
+  }
+  return tags;
+}
+async function topTags(topArtists){
+  const weights = new Map();
+  await Promise.all(topArtists.slice(0, 10).map(async a => {
+    let tags = await mbArtistTags(a.name);
+    if (!tags || !tags.length){
+      const g = await artistGenre(a.name);
+      tags = g ? [g] : [];
+    }
+    tags.slice(0, 5).forEach(t =>
+      weights.set(t, (weights.get(t) || 0) + a.count));
+  }));
+  const result = [...weights.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([t]) => t);
+  if (result.length < 3){
+    for (const g of await itunesTags(topArtists)){
+      if (result.length >= 5) break;
+      if (!result.includes(g)) result.push(g);
+    }
+  }
+  return result;
+}
+
+// listening time: real ms where the source has it (spotify), otherwise a
+// personalized average from itunes durations of the top tracks, weighted by
+// plays. flat 3.84 min (from a last.fm poster) only as last fallback.
+const durCache = (() => {
+  try { return JSON.parse(localStorage.getItem("trackDurations.v1") || "{}"); }
+  catch (e) { return {}; }
+})();
+async function trackDuration(artist, track){
+  const key = normName(artist) + "||" + normName(track);
+  if (key in durCache) return durCache[key];
+  let mins = null, completed = false;
+  try {
+    const j = await fetchJSON("https://itunes.apple.com/search?term=" +
+      encodeURIComponent(artist + " " + track) + "&media=music&entity=song&limit=5&country=ID");
+    completed = true;
+    const hit = (j.results || []).find(r =>
+      normName(r.trackName) === normName(track) && normName(r.artistName) === normName(artist));
+    if (hit && hit.trackTimeMillis){
+      const m = hit.trackTimeMillis / 60000;
+      if (m >= 0.5 && m <= 30) mins = m;
+    }
+  } catch (e) {}
+  if (completed){
+    durCache[key] = mins;
+    try { localStorage.setItem("trackDurations.v1", JSON.stringify(durCache)); } catch (e) {}
+  }
+  return mins;
+}
+async function listeningMinutes(stats){
+  const realMin = stats.realMs / 60000;
+  const rest = stats.total - stats.realCount;
+  if (!rest) return realMin;
+  let weighted = 0, covered = 0;
+  await Promise.all(stats.topTracks.slice(0, 60).map(async t => {
+    const mins = await trackDuration(t.sub, t.name);
+    if (mins){ weighted += mins * t.count; covered += t.count; }
+  }));
+  let avg = covered >= 20 ? weighted / covered : 3.84;
+  avg = Math.max(1, Math.min(15, avg));
+  return realMin + rest * avg;
+}
+
+function fmtDuration(totalMin){
+  const days = Math.floor(totalMin / 1440);
+  const hours = Math.floor((totalMin % 1440) / 60);
+  const mins = Math.round(totalMin % 60);
+  return days ? days + " days, " + hours + " hours"
+    : hours ? hours + " hours, " + mins + " minutes"
+    : mins + " minutes";
+}
+
+async function drawRecap(stats, name, showStrip){
+  const [photos, tags, totalMin] = await Promise.all([
+    Promise.all(stats.topArtists.slice(0, 4).map(async a => {
+      for (const url of await artistPhotoCandidates(a.name)){
+        const im = await loadImage(url);
+        if (im && !isBlackImage(im)) return im;
+      }
+      return null;
+    })),
+    topTags(stats.topArtists.slice(0, 15)),
+    listeningMinutes(stats),
+  ]);
+  drawRecapSquare(stats, name, showStrip, photos, tags, totalMin);
+}
+
+function drawRecapSquare(stats, name, showStrip, photos, tags, totalMin){
+  const cv = $("cv");
+  const stripFont = 25, STRIP_H = showStrip ? Math.round(stripFont * 2.2) : 0;
+  cv.width = 1080; cv.height = 1080 + STRIP_H;
+  const ctx = cv.getContext("2d");
+  const FONT = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+  ctx.fillStyle = "#131318"; ctx.fillRect(0, 0, cv.width, 1080);
+  if (showStrip){ ctx.fillStyle = "#000"; ctx.fillRect(0, 1080, cv.width, STRIP_H); }
+  const pad = 72, W = cv.width - pad * 2;
+  ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+  let y = 64 + (name ? 0 : 38);
+
+  if (name){
+    ctx.fillStyle = "rgba(255,255,255,.92)";
+    fitFont(ctx, name + ", " + stats.to.slice(0, 4), W, 36, "400");
+    ctx.fillText(name + ", " + stats.to.slice(0, 4), pad, y + 36);
+    y += 76;
+  }
+
+  const big = stats.total.toLocaleString("en-US") + " scrobbles";
+  ctx.fillStyle = "#fff";
+  const bigPx = fitFont(ctx, big, W, 104, "300");
+  ctx.fillText(big, pad, y + bigPx);
+  y += bigPx + 20;
+
+  ctx.fillStyle = "rgba(255,255,255,.65)";
+  ctx.font = "400 36px " + FONT;
+  ctx.fillText(fmtDuration(totalMin), pad, y + 36);
+  y += 36 + 52;
+
+  const cols3 = [
+    ["\u2606", stats.artistCount.toLocaleString("en-US") + " artists"],
+    ["\u25ce", stats.albumCount.toLocaleString("en-US") + " albums"],
+    ["\u266a", stats.trackCount.toLocaleString("en-US") + " tracks"],
+  ];
+  cols3.forEach(([icon, label], i) => {
+    const x = pad + i * 312;
+    ctx.fillStyle = "#fff";
+    ctx.font = "400 38px " + FONT;
+    ctx.fillText(icon, x, y + 36);
+    ctx.font = "400 34px " + FONT;
+    ctx.fillText(label, x, y + 92);
+  });
+  y += 92 + 48;
+
+  // 2x2 collage on the left, top rows on the right
+  const cells = [
+    [pad, y], [pad + 225, y], [pad, y + 225], [pad + 225, y + 225],
+  ];
+  cells.forEach(([x, cy], i) => {
+    const im = photos[i];
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x, cy, 215, 215); ctx.clip();
+    if (im){
+      const s = Math.max(215 / im.width, 215 / im.height);
+      ctx.drawImage(im, x + (215 - im.width * s) / 2, cy + (215 - im.height * s) / 2, im.width * s, im.height * s);
+    } else {
+      const a = stats.topArtists[i];
+      ctx.fillStyle = a ? hashColor(a.name) : "#1f1f24";
+      ctx.fillRect(x, cy, 215, 215);
+      if (a){
+        ctx.fillStyle = "rgba(255,255,255,.85)";
+        ctx.font = "700 72px " + FONT;
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(initials(a.name), x + 107, cy + 107);
+        ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+      }
+    }
+    ctx.restore();
+  });
+
+  const rows = [
+    ["Top artist", stats.topArtists[0] && stats.topArtists[0].name, ""],
+    ["Top album", stats.topAlbum && stats.topAlbum.name, stats.topAlbum && stats.topAlbum.sub],
+    ["Top track", stats.topTrack && stats.topTrack.name, stats.topTrack && stats.topTrack.sub],
+  ].filter(r => r[1]);
+  if (tags.length){
+    ctx.font = "400 38px " + FONT;
+    const kept = [];
+    for (const t of tags){
+      if (wrapText(ctx, [...kept, t].join(", "), 448).length > 2) break;
+      kept.push(t);
+    }
+    if (kept.length) rows.push(["Top tags", kept.join(", "), ""]);
+  }
+  let ry = y + 30;
+  for (const [label, value, sub] of rows){
+    ctx.fillStyle = "rgba(255,255,255,.6)";
+    ctx.font = "400 30px " + FONT;
+    ctx.fillText(label, 560, ry);
+    ry += 44;
+    ctx.fillStyle = "rgba(255,255,255,.95)";
+    if (label === "Top tags") ctx.font = "400 38px " + FONT;
+    else fitFont(ctx, value, 448, 38, "400");
+    const lines = wrapText(ctx, value, 448);
+    lines.forEach((line, li) => ctx.fillText(line, 560, ry + li * 44));
+    ry += lines.length * 44;
+    if (sub){
+      ctx.fillStyle = "rgba(255,255,255,.65)";
+      fitFont(ctx, sub, 448, 32, "400");
+      ctx.fillText(sub, 560, ry);
+      ry += 38;
+    }
+    ry += 18;
+  }
+
+  if (showStrip){
+    // same bottom strip as the grid: date left, watermark right
+    ctx.textBaseline = "alphabetic";
+    ctx.fillStyle = "rgba(255,255,255,.75)";
+    ctx.textAlign = "left";
+    const line = dateLine(stats.total);
+    const px = fitFont(ctx, line, cv.width - 24, stripFont, "400");
+    let sub = line;
+    while (sub.length > 4 && ctx.measureText(sub).width > cv.width - 24)
+      sub = sub.slice(0, -2).trimEnd() + "\u2026";
+    const baseY = 1080 + Math.round((STRIP_H + px * 0.7) / 2);
+    ctx.fillText(sub, 12, baseY);
+    ctx.textAlign = "right";
+    ctx.fillStyle = "rgba(255,255,255,.9)";
+    ctx.fillText(location.hostname || "0x489512.github.io", cv.width - 12, baseY);
+    ctx.textAlign = "left";
+  }
+}
+
+/* ---------- ui wiring ---------- */
+
+const drop = $("drop"), fileInput = $("fileInput");
+drop.addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", () => { loadFiles([...fileInput.files]); fileInput.value = ""; });
+["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => loadFiles([...e.dataTransfer.files]));
+
+$("clearBtn").addEventListener("click", () => {
+  scrobbles = []; loadedFiles.length = 0; dedupIndex.clear(); lastRank = [];
+  $("fileList").textContent = ""; setStatus($("loadStatus"), "", "");
+  $("clearBtn").style.display = "none";
+  $("resultCard").style.display = "none";
+});
+
+$("typeSeg").addEventListener("click", e => {
+  const btn = e.target.closest("button[data-type]");
+  if (!btn) return;
+  chartType = btn.dataset.type;
+  for (const b of $("typeSeg").children) b.classList.toggle("on", b === btn);
+});
+
+function updateTiles(){
+  const c = clamp($("cols").value, 1, 10), r = clamp($("rows").value, 1, 10);
+  $("tileCount").textContent = (c * r) + " tiles";
+}
+$("cols").addEventListener("input", updateTiles);
+$("rows").addEventListener("input", updateTiles);
+
+
+$("genBtn").addEventListener("click", async () => {
+  if (!scrobbles.length){ setStatus($("genStatus"), "upload a file first.", "err"); return; }
+  const res = computeRank();
+  if (!res) return;
+  const cols = clamp($("cols").value, 1, 10), rows = clamp($("rows").value, 1, 10);
+  lastRank = res.rank.slice(0, cols * rows);
+  lastMode = "chart";
+  const header = $("dateWatermark").checked ? { sub: dateLine(res.total) } : null;
+  setStatus($("genStatus"), "fetching covers…", "");
+  $("genBtn").disabled = true;
+  try {
+    await drawGrid(lastRank, cols, rows, $("dateWatermark").checked, header);
+    $("resultCard").style.display = "";
+    $("canvasWrap").style.display = "block";
+    $("actions").style.display = "flex";
+    setStatus($("genStatus"),
+      res.total.toLocaleString("en-US") + " scrobbles in range, showing top " + lastRank.length + ".", "ok");
+  } finally {
+    $("genBtn").disabled = false;
+  }
+});
+
+$("recapBtn").addEventListener("click", async () => {
+  if (!scrobbles.length){ setStatus($("genStatus"), "upload a file first.", "err"); return; }
+  const stats = recapStats();
+  if (!stats) return;
+  const name = $("nameInput").value.trim();
+  try { localStorage.setItem("recapName", name); } catch (e) {}
+  lastRank = stats.topArtists.slice(0, 10);
+  lastMode = "recap";
+  setStatus($("genStatus"), "fetching photos and tags\u2026", "");
+  $("recapBtn").disabled = true;
+  try {
+    await drawRecap(stats, name, $("dateWatermark").checked);
+    $("resultCard").style.display = "";
+    $("canvasWrap").style.display = "block";
+    $("actions").style.display = "flex";
+    setStatus($("genStatus"),
+      stats.total.toLocaleString("en-US") + " scrobbles in range, recap ready.", "ok");
+  } finally {
+    $("recapBtn").disabled = false;
+  }
+});
+
+$("dlBtn").addEventListener("click", () => {
+  try {
+    const a = document.createElement("a");
+    a.download = lastMode === "recap" ? "recap.png" : "top-" + chartType + "s.png";
+    a.href = $("cv").toDataURL("image/png");
+    a.click();
+  } catch (e) {
+    setStatus($("copyStatus"), "download blocked by the browser, screenshot it instead.", "err");
+  }
+});
+
+$("copyBtn").addEventListener("click", async () => {
+  const text = lastRank.map((item, i) =>
+    (i + 1) + ". " + item.name + (item.sub ? " — " + item.sub : "") +
+    " (" + item.count.toLocaleString("en-US") + " plays)").join("\n");
+  try {
+    await navigator.clipboard.writeText(text);
+    setStatus($("copyStatus"), "list copied.", "ok");
+  } catch (e) {
+    setStatus($("copyStatus"), "couldn't copy, your browser blocked it.", "err");
+  }
+});
+
+// default date range: jan 1 this year → today
+(() => {
+  const now = new Date();
+  const iso = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  $("dateFrom").value = iso(new Date(now.getFullYear(), 0, 1));
+  $("dateTo").value = iso(now);
+  try { $("nameInput").value = localStorage.getItem("recapName") || ""; } catch (e) {}
+  updateTiles();
+})();
+</script>
+</body>
+</html>
